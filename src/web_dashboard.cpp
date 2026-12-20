@@ -57,14 +57,24 @@ static void sendJson(const String& s){server.send(200,"application/json",s);}
 void WebDashboard::begin(){ server.on("/",HTTP_GET,[]{server.send(200,"text/html",page());});
  server.on("/api/state",HTTP_GET,[]{String s="{\"channels\":[";for(int i=0;i<4;i++){if(i)s+=",";uint32_t remaining=0;bool timerActive=timerSchedule.getTimerStatus(i,remaining);ChannelSchedule sc;bool window=false,nextOn=false;uint16_t until=0;bool clockValid=timerSchedule.getScheduleInfo(i,sc,window,until,nextOn);String name=storage.getString((String("chname")+i).c_str(),String("Relay ")+String(i+1));name.replace("\\", "\\\\");name.replace("\"", "\\\"");s+="{\"name\":\""+name+"\",\"relay\":";s+=relay.getRelay(i)?"true":"false";s+=",\"timerActive\":";s+=timerActive?"true":"false";s+=",\"remainingMs\":"+String(remaining);s+=",\"scheduleActive\":";s+=sc.enabled?"true":"false";s+=",\"scheduleOn\":"+String(sc.onMinute);s+=",\"scheduleOff\":"+String(sc.offMinute);s+=",\"windowActive\":";s+=window?"true":"false";s+=",\"minutesToChange\":"+String(until);s+=",\"nextOn\":";s+=nextOn?"true":"false";s+=",\"clockValid\":";s+=clockValid?"true":"false";s+="}";}s+="] ,\"wifi\":"+wifiManager.statusJson()+",\"cloudflare\":"+cloudflareManager.statusJson()+"}";sendJson(s);});
  server.on("/api/channelname",HTTP_POST,[]{int ch=server.arg("ch").toInt();String name=server.arg("name");name.trim();if(ch<0||ch>3||!name.length()||name.length()>20){server.send(400,"application/json","{\"ok\":false,\"error\":\"nama tidak valid (1-20 karakter)\"}");return;}name.replace("\"", "");name.replace("\\", "");storage.putString((String("chname")+ch).c_str(),name);sendJson("{\"ok\":true}");});
- server.on("/api/relay",HTTP_GET,[]{int c=server.arg("ch").toInt();bool v=server.arg("state").toInt()!=0;relay.setRelay(c,v,SRC_WEB);sendJson("{\"ok\":true}");});
+ server.on("/api/relay",HTTP_GET,[]{
+   if(!server.hasArg("ch")||!server.hasArg("state")){server.send(400,"application/json","{\"ok\":false,\"error\":\"parameter ch dan state wajib diisi\"}");return;}
+   String chArg=server.arg("ch"),stateArg=server.arg("state");
+   if(chArg.length()!=1||chArg[0]<'0'||chArg[0]>'3'||(stateArg!="0"&&stateArg!="1")){server.send(400,"application/json","{\"ok\":false,\"error\":\"parameter relay tidak valid\"}");return;}
+   relay.setRelay((uint8_t)chArg.toInt(),stateArg=="1",SRC_WEB);sendJson("{\"ok\":true}");
+ });
  server.on("/api/scan",HTTP_GET,[]{sendJson(wifiManager.scanJson());});
  server.on("/api/wifi",HTTP_POST,[]{storage.putString("wifi_ssid",server.arg("ssid"));storage.putString("wifi_pass",server.arg("pass"));sendJson("{\"ok\":true}");});
  server.on("/api/wifi/connect",HTTP_POST,[]{wifiManager.connectSaved();sendJson("{\"ok\":true}");});
  server.on("/api/cloudflare",HTTP_POST,[]{String key=server.arg("key");key.trim();if(key.length()<32){server.send(400,"application/json","{\"ok\":false,\"error\":\"API key minimal 32 karakter\"}");return;}storage.putString("cf_key",key);sendJson("{\"ok\":true}");});
- server.on("/api/timer",HTTP_POST,[]{uint32_t minutes=(uint32_t)server.arg("minutes").toInt();if(minutes<1||minutes>71UL){server.send(400,"application/json","{\"ok\":false,\"error\":\"durasi menit tidak valid\"}");return;}timerSchedule.startTimer(server.arg("ch").toInt(),server.arg("target").toInt()!=0,minutes*60000UL);sendJson("{\"ok\":true}");});
- server.on("/api/timercancel",HTTP_POST,[]{timerSchedule.cancelTimer(server.arg("ch").toInt());sendJson("{\"ok\":true}");});
- server.on("/api/schedule",HTTP_POST,[]{timerSchedule.setSchedule(server.arg("ch").toInt(),server.arg("en").toInt()!=0,server.arg("on").toInt(),server.arg("off").toInt());sendJson("{\"ok\":true}");});
+ server.on("/api/timer",HTTP_POST,[]{
+   if(!server.hasArg("ch")||!server.hasArg("target")||!server.hasArg("minutes")){server.send(400,"application/json","{\"ok\":false,\"error\":\"parameter timer tidak lengkap\"}");return;}
+   int ch=server.arg("ch").toInt(),target=server.arg("target").toInt();long minutes=server.arg("minutes").toInt();
+   if(ch<0||ch>=RELAY_COUNT||(target!=0&&target!=1)||minutes<1||minutes>71){server.send(400,"application/json","{\"ok\":false,\"error\":\"parameter timer tidak valid\"}");return;}
+   timerSchedule.startTimer((uint8_t)ch,target==1,(uint32_t)minutes*60000UL);sendJson("{\"ok\":true}");
+ });
+ server.on("/api/timercancel",HTTP_POST,[]{if(!server.hasArg("ch")){server.send(400,"application/json","{\"ok\":false,\"error\":\"channel wajib diisi\"}");return;}int ch=server.arg("ch").toInt();if(ch<0||ch>=RELAY_COUNT){server.send(400,"application/json","{\"ok\":false,\"error\":\"channel tidak valid\"}");return;}timerSchedule.cancelTimer((uint8_t)ch);sendJson("{\"ok\":true}");});
+ server.on("/api/schedule",HTTP_POST,[]{if(!server.hasArg("ch")||!server.hasArg("en")||!server.hasArg("on")||!server.hasArg("off")){server.send(400,"application/json","{\"ok\":false,\"error\":\"parameter jadwal tidak lengkap\"}");return;}int ch=server.arg("ch").toInt(),en=server.arg("en").toInt(),on=server.arg("on").toInt(),off=server.arg("off").toInt();if(ch<0||ch>=RELAY_COUNT||(en!=0&&en!=1)||on<0||on>=1440||off<0||off>=1440){server.send(400,"application/json","{\"ok\":false,\"error\":\"parameter jadwal tidak valid\"}");return;}timerSchedule.setSchedule((uint8_t)ch,en==1,(uint16_t)on,(uint16_t)off);sendJson("{\"ok\":true}");});
  server.on("/api/restart",HTTP_POST,[]{sendJson("{\"ok\":true}");server.client().stop();ESP.restart();});
  server.on("/api/reset",HTTP_POST,[]{storage.clearAll();sendJson("{\"ok\":true}");server.client().stop();ESP.restart();}); server.begin(); }
 void WebDashboard::update(){server.handleClient();}
