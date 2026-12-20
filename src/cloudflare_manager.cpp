@@ -98,7 +98,7 @@ void CloudflareManagerN2::update(){
   // Maksimal SATU transaksi HTTPS per pemanggilan update agar dashboard lokal
   // tetap mendapat giliran melayani request browser.
   if((int32_t)(now-nextPollAt)>=0){
-    nextPollAt=now+4000UL;
+    nextPollAt=now+800UL;
     pollCommand();
     return;
   }
