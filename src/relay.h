@@ -1,6 +1,6 @@
 #pragma once
 #include <Arduino.h>
-enum RelaySource : uint8_t { SRC_BUTTON, SRC_WEB, SRC_CLOUDFLARE, SRC_TIMER, SRC_SCHEDULE, SRC_BOOT };
+enum RelaySource : uint8_t { SRC_BUTTON, SRC_WEB, SRC_CLOUDFLARE, SRC_CLOUD = SRC_CLOUDFLARE, SRC_TIMER, SRC_SCHEDULE, SRC_BOOT };
 class Relay {
 public:
   void begin();
