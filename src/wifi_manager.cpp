@@ -10,6 +10,7 @@ void WiFiManagerN2::begin() {
   WiFi.softAPConfig(IPAddress(192,168,4,1), IPAddress(192,168,4,1), IPAddress(255,255,255,0));
   WiFi.softAP(AP_SSID, AP_PASSWORD);   // AP tetap hidup apa pun hasil STA
   state = "siap_tidak_terhubung";
+  Serial.println("[WiFi] AP lokal aktif: N2 IOT / 192.168.4.1");
   // Tidak memanggil WiFi.begin() di boot. Pengguna harus menekan Hubungkan.
 }
 
@@ -25,6 +26,7 @@ void WiFiManagerN2::connectSaved() {
   attemptActive = true;
   connectStartedAt = millis();
   state = "menghubungkan";
+  Serial.printf("[WiFi] Memulai koneksi router: %s\n", ssid.c_str());
   WiFi.begin(ssid.c_str(), pass.c_str()); // Satu percobaan per klik
 }
 
@@ -32,6 +34,7 @@ void WiFiManagerN2::update() {
   if (WiFi.status() == WL_CONNECTED) {
     if (state != "terhubung") {
       state = "terhubung";
+      Serial.printf("[WiFi] Terhubung. SSID=%s IP=%s RSSI=%d dBm\n", WiFi.SSID().c_str(), WiFi.localIP().toString().c_str(), WiFi.RSSI());
       configTime(GMT_OFFSET_SEC, DAYLIGHT_OFFSET_SEC, NTP_SERVER);
     }
     attemptActive = false;
@@ -44,11 +47,13 @@ void WiFiManagerN2::update() {
     attemptActive = false;
     WiFi.disconnect(false, false);   // Hentikan percobaan STA, AP tidak disentuh
     state = everConnected ? "router_terputus_mencoba_kembali" : "gagal_periksa_password";
+    Serial.printf("[WiFi] Koneksi gagal/timeout, status=%d\n", (int)WiFi.status());
     nextReconnectAt = millis() + 15000UL;
   } else if (attemptActive && WiFi.status() == WL_CONNECT_FAILED) {
     attemptActive = false;
     WiFi.disconnect(false, false);
     state = everConnected ? "router_terputus_mencoba_kembali" : "gagal_periksa_password";
+    Serial.printf("[WiFi] Koneksi gagal/timeout, status=%d\n", (int)WiFi.status());
     nextReconnectAt = millis() + 15000UL;
   } else if (!attemptActive && state == "terhubung") {
     // WiFi hilang setelah sebelumnya berhasil: aktifkan pemulihan terjadwal.

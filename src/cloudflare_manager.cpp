@@ -23,7 +23,9 @@ bool CloudflareManagerN2::request(const String& method,const String& path,const 
   // Catatan: HTTPS terenkripsi, namun validasi sertifikat dinonaktifkan agar
   // kompatibel dengan ESP32 core yang berbeda. Untuk produksi, pasang CA root.
   client.setInsecure();
-  HTTPClient http; http.setTimeout(4500);
+  HTTPClient http;
+  http.setConnectTimeout(1200);
+  http.setTimeout(1800);
   String url=String(CLOUDFLARE_BASE_URL)+path;
   if(!http.begin(client,url)){state="gagal_memulai_https";online=false;return false;}
   http.addHeader("X-Device-Key",key); http.addHeader("Content-Type","application/json");
@@ -67,10 +69,47 @@ void CloudflareManagerN2::syncSchedules(){
   }
 }
 void CloudflareManagerN2::update(){
-  if(!storage.getString("cf_key").length()){online=false;state="api_key_belum_diisi";return;}
-  if(WiFi.status()!=WL_CONNECTED){online=false;state="menunggu_wifi";return;}
-  uint32_t now=millis();
-  if((int32_t)(now-nextPollAt)>=0){nextPollAt=now+1500UL;pollCommand();}
-  if((int32_t)(now-nextTelemetryAt)>=0){nextTelemetryAt=now+15000UL;sendTelemetry();}
-  if((int32_t)(now-nextScheduleAt)>=0){nextScheduleAt=now+30000UL;syncSchedules();}
+  if(!storage.getString("cf_key").length()){
+    online=false; state="api_key_belum_diisi"; wasWifiConnected=false; schedulesStarted=false; return;
+  }
+  if(WiFi.status()!=WL_CONNECTED){
+    online=false; state="menunggu_wifi"; wasWifiConnected=false; schedulesStarted=false;
+    nextPollAt=nextTelemetryAt=nextScheduleAt=0;
+    return;
+  }
+
+  const uint32_t now=millis();
+  // Beri waktu 5 detik setelah asosiasi Wi-Fi agar DHCP/DNS/router stabil.
+  if(!wasWifiConnected){
+    wasWifiConnected=true; wifiConnectedAt=now; schedulesStarted=false;
+    online=false; state="menstabilkan_koneksi"; return;
+  }
+  if(!schedulesStarted){
+    if((uint32_t)(now-wifiConnectedAt)<5000UL) return;
+    // Sebar request awal. Jangan menjalankan 3 HTTPS handshake dalam satu loop.
+    nextPollAt=now+1500UL;
+    nextTelemetryAt=now+7000UL;
+    nextScheduleAt=now+12000UL;
+    schedulesStarted=true;
+    state="menunggu_sinkronisasi_cloudflare";
+    return;
+  }
+
+  // Maksimal SATU transaksi HTTPS per pemanggilan update agar dashboard lokal
+  // tetap mendapat giliran melayani request browser.
+  if((int32_t)(now-nextPollAt)>=0){
+    nextPollAt=now+4000UL;
+    pollCommand();
+    return;
+  }
+  if((int32_t)(now-nextTelemetryAt)>=0){
+    nextTelemetryAt=now+20000UL;
+    sendTelemetry();
+    return;
+  }
+  if((int32_t)(now-nextScheduleAt)>=0){
+    nextScheduleAt=now+60000UL;
+    syncSchedules();
+    return;
+  }
 }

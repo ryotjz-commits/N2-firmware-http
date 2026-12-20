@@ -8,6 +8,9 @@ public:
   bool connected() const;
 private:
   uint32_t nextPollAt=0, nextTelemetryAt=0, nextScheduleAt=0;
+  uint32_t wifiConnectedAt=0;
+  bool wasWifiConnected=false;
+  bool schedulesStarted=false;
   bool online=false;
   String state="belum_dikonfigurasi";
   String lastError="";
